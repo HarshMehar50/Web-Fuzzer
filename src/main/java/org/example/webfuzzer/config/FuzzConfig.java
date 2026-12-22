@@ -1,0 +1,53 @@
+package org.example.webfuzzer.config;
+
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Objects;
+
+/**
+ * All settings for one fuzzing run. Later stages add threads, filters, headers and so on.
+ */
+public record FuzzConfig(String url, Path wordlist) {
+
+    /** The placeholder that gets replaced by each word from the wordlist. */
+    public static final String KEYWORD = "FUZZ";
+
+    public FuzzConfig {
+        Objects.requireNonNull(url, "url");
+        Objects.requireNonNull(wordlist, "wordlist");
+    }
+
+    /**
+     * Checks the settings and throws {@link IllegalArgumentException} with a readable message if something is wrong.
+     */
+    public void validate() {
+        if (!url.contains(KEYWORD)) {
+            throw new IllegalArgumentException(
+                    "URL must contain the " + KEYWORD + " keyword, e.g. http://localhost:8080/" + KEYWORD);
+        }
+
+        // Swap in a harmless value so the URL can be parsed even with FUZZ in it.
+        URI uri;
+        try {
+            uri = new URI(url.replace(KEYWORD, "test"));
+        } catch (URISyntaxException e) {
+            throw new IllegalArgumentException("Invalid URL: " + e.getMessage());
+        }
+        String scheme = uri.getScheme();
+        if (scheme == null || !(scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"))) {
+            throw new IllegalArgumentException("URL must start with http:// or https://");
+        }
+        if (uri.getHost() == null) {
+            throw new IllegalArgumentException("URL has no host: " + url);
+        }
+
+        if (!Files.isRegularFile(wordlist)) {
+            throw new IllegalArgumentException("Wordlist not found: " + wordlist);
+        }
+        if (!Files.isReadable(wordlist)) {
+            throw new IllegalArgumentException("Wordlist is not readable: " + wordlist);
+        }
+    }
+}

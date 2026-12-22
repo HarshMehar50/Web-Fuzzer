@@ -1,0 +1,16 @@
+# Small sample wordlist for local testing. Lines starting with # are comments.
+admin
+login
+dashboard
+api
+backup
+config
+uploads
+images
+css
+js
+robots.txt
+.git
+.env
+test
+dev
