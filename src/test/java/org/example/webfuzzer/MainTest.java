@@ -6,6 +6,7 @@ import picocli.CommandLine;
 
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -27,11 +28,30 @@ class MainTest {
     }
 
     @Test
-    void validArgumentsExitZero() throws Exception {
+    void fuzzesTargetAndPrintsResults() throws Exception {
+        Path words = Files.writeString(tmp.resolve("words.txt"), "admin\nmissing\n");
+        try (TestServer server = new TestServer()) {
+            int code = run("-u", server.baseUrl() + "/FUZZ", "-w", words.toString());
+
+            assertEquals(0, code);
+            String output = out.toString();
+            assertTrue(output.contains("200"), output);
+            assertTrue(output.contains("admin"), output);
+            assertTrue(output.contains("404"), output);
+            assertTrue(output.contains("Done: 2 requests, 0 errors"), output);
+        }
+    }
+
+    @Test
+    void unreachableTargetExitsOne() throws Exception {
         Path words = Files.writeString(tmp.resolve("words.txt"), "admin\n");
-        int code = run("-u", "http://localhost:8080/FUZZ", "-w", words.toString());
-        assertEquals(0, code);
-        assertTrue(out.toString().contains("http://localhost:8080/FUZZ"));
+        int closedPort;
+        try (ServerSocket s = new ServerSocket(0)) {
+            closedPort = s.getLocalPort();
+        }
+        int code = run("-u", "http://127.0.0.1:" + closedPort + "/FUZZ", "-w", words.toString());
+        assertEquals(1, code);
+        assertTrue(err.toString().contains("[error]"));
     }
 
     @Test
