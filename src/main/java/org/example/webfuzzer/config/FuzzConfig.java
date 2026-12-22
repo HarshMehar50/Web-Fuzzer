@@ -4,23 +4,31 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Objects;
 
-/**
- * All settings for one fuzzing run. Later stages add threads, filters, headers and so on.
+/*
+  All settings for one fuzzing run. Later stages add threads, filters, headers and so on.
  */
-public record FuzzConfig(String url, Path wordlist) {
+public record FuzzConfig(String url, Path wordlist, Duration timeout) {
 
-    /** The placeholder that gets replaced by each word from the wordlist. */
+    // The placeholder that gets replaced by each word from the wordlist.
     public static final String KEYWORD = "FUZZ";
+
+    public static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(10);
 
     public FuzzConfig {
         Objects.requireNonNull(url, "url");
         Objects.requireNonNull(wordlist, "wordlist");
+        Objects.requireNonNull(timeout, "timeout");
     }
 
-    /**
-     * Checks the settings and throws {@link IllegalArgumentException} with a readable message if something is wrong.
+    public FuzzConfig(String url, Path wordlist) {
+        this(url, wordlist, DEFAULT_TIMEOUT);
+    }
+
+    /*
+      Checks the settings and throws {@link IllegalArgumentException} with a readable message if something is wrong.
      */
     public void validate() {
         if (!url.contains(KEYWORD)) {
