@@ -4,6 +4,7 @@ import org.example.webfuzzer.config.FuzzConfig;
 import org.example.webfuzzer.http.HttpExecutor;
 import org.example.webfuzzer.model.FuzzResult;
 import org.example.webfuzzer.output.ResultListener;
+import org.example.webfuzzer.request.FuzzRequest;
 import org.example.webfuzzer.request.RequestBuilder;
 import org.example.webfuzzer.wordlist.WordlistReader;
 
@@ -18,7 +19,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
 /*
-  Runs the fuzzing loop: for every word, build the URL, send the request, report the result.
+  Runs the fuzzing loop: for every word, build the request, send it, report the result.
 
   Each request runs on its own virtual thread. A semaphore with config.threads() permits caps how many
   are in flight at once. The main thread waits for a free permit before reading the next word, so even a
@@ -37,7 +38,7 @@ public class FuzzEngine {
     }
 
     public FuzzSummary run() {
-        RequestBuilder builder = new RequestBuilder(config.url());
+        RequestBuilder builder = new RequestBuilder(config.url(), config.request());
         AtomicInteger requests = new AtomicInteger();
         AtomicInteger matched = new AtomicInteger();
         AtomicInteger errors = new AtomicInteger();
@@ -75,8 +76,9 @@ public class FuzzEngine {
     private void fuzzOne(RequestBuilder builder, String word, AtomicInteger matched, AtomicInteger errors) {
         URI uri = null;
         try {
-            uri = builder.build(word);
-            FuzzResult result = http.send(word, uri);
+            FuzzRequest request = builder.build(word);
+            uri = request.uri();
+            FuzzResult result = http.send(word, request);
             if (config.filter().matches(result)) {
                 matched.incrementAndGet();
                 listener.onResult(result);

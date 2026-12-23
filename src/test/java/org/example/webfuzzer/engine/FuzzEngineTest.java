@@ -84,7 +84,7 @@ class FuzzEngineTest {
     private FuzzSummary run(String url, String wordlist, int threads, ResultFilter filter) throws Exception {
         Path words = Files.writeString(tmp.resolve("words.txt"), wordlist);
         FuzzConfig config = new FuzzConfig(url, words, Duration.ofSeconds(5), threads, filter);
-        return new FuzzEngine(config, new HttpExecutor(config.timeout()), collector).run();
+        return new FuzzEngine(config, HttpExecutor.forConfig(config), collector).run();
     }
 
     private List<String> shownWords() {

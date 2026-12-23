@@ -28,6 +28,70 @@ class MainTest {
     }
 
     @Test
+    void fuzzesPostBodyHeadersAndCookies() throws Exception {
+        Path words = Files.writeString(tmp.resolve("words.txt"), "secret\n");
+        try (TestServer server = new TestServer()) {
+            int code = run("-u", server.baseUrl() + "/admin", "-w", words.toString(),
+                    "-d", "user=admin&pass=FUZZ", "-H", "X-Trace: t-FUZZ", "-b", "sid=1");
+            assertEquals(0, code, err.toString());
+
+            TestServer.Recorded r = server.received().get(0);
+            assertEquals("POST", r.method());
+            assertEquals("user=admin&pass=secret", r.body());
+            assertEquals("t-secret", r.header("X-Trace"));
+            assertEquals("sid=1", r.header("Cookie"));
+            assertEquals("application/x-www-form-urlencoded", r.header("Content-Type"));
+
+            String banner = out.toString();
+            assertTrue(banner.contains("Target   : POST " + server.baseUrl() + "/admin"), banner);
+            assertTrue(banner.contains("Body     : user=admin&pass=FUZZ"), banner);
+            assertTrue(banner.contains("Header   : X-Trace: t-FUZZ"), banner);
+        }
+    }
+
+    @Test
+    void fuzzesVirtualHostsThroughHostHeader() throws Exception {
+        Path words = Files.writeString(tmp.resolve("words.txt"), "dev\nstaging\n");
+        try (TestServer server = new TestServer()) {
+            int code = run("-u", server.baseUrl() + "/admin", "-w", words.toString(),
+                    "-H", "Host: FUZZ.site.test", "-t", "1");
+            assertEquals(0, code, err.toString());
+            assertEquals(java.util.List.of("dev.site.test", "staging.site.test"),
+                    server.received().stream().map(r -> r.header("Host")).sorted().toList());
+        }
+    }
+
+    @Test
+    void methodOptionAndRedirectFollowing() throws Exception {
+        Path words = Files.writeString(tmp.resolve("words.txt"), "login\n");
+        try (TestServer server = new TestServer()) {
+            int code = run("-u", server.baseUrl() + "/FUZZ", "-w", words.toString(), "-X", "put", "-r");
+            assertEquals(0, code, err.toString());
+            assertEquals("PUT", server.received().get(0).method());
+            assertTrue(out.toString().contains("Redirects: follow"), out.toString());
+            // Followed /login -> /admin, so the shown status is the final 200, not 302.
+            assertTrue(out.toString().lines().anyMatch(l -> l.startsWith("200") && l.endsWith("login")),
+                    out.toString());
+        }
+    }
+
+    @Test
+    void keywordMissingEverywhereIsRejected() throws Exception {
+        Path words = Files.writeString(tmp.resolve("words.txt"), "admin\n");
+        int code = run("-u", "http://localhost/admin", "-w", words.toString(), "-H", "X-A: b");
+        assertEquals(2, code);
+        assertTrue(err.toString().contains("must appear in the URL, a header"), err.toString());
+    }
+
+    @Test
+    void zeroTimeoutAndBadHeaderAreRejected() throws Exception {
+        Path words = Files.writeString(tmp.resolve("words.txt"), "admin\n");
+        assertEquals(2, run("-u", "http://localhost/FUZZ", "-w", words.toString(), "--timeout", "0"));
+        assertEquals(2, run("-u", "http://localhost/FUZZ", "-w", words.toString(), "-H", "nocolon"));
+        assertTrue(err.toString().contains("Name: value"), err.toString());
+    }
+
+    @Test
     void fuzzesTargetAndPrintsResults() throws Exception {
         Path words = Files.writeString(tmp.resolve("words.txt"), "admin\nmissing\n");
         try (TestServer server = new TestServer()) {

@@ -4,9 +4,13 @@ import org.example.webfuzzer.config.FuzzConfig;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 /*
-  Builds the target URI for one word by replacing every FUZZ in the URL template.
+  Builds the request for one word by replacing every FUZZ in the URL, header names and values, and body.
+
+  In the URL the word is percent-encoded where needed so the URI stays valid.
+  In headers and the body the word is inserted exactly as written in the wordlist.
  */
 public final class RequestBuilder {
 
@@ -19,15 +23,28 @@ public final class RequestBuilder {
     private static final String SAFE_CHARS = "-._~:/?[]@!$&'()*+,;=%";
 
     private final String template;
+    private final RequestOptions options;
 
     public RequestBuilder(String urlTemplate) {
+        this(urlTemplate, RequestOptions.defaults());
+    }
+
+    public RequestBuilder(String urlTemplate, RequestOptions options) {
         this.template = urlTemplate;
+        this.options = options;
     }
 
     /*
       @throws IllegalArgumentException if the resulting URL is not a valid URI
      */
-    public URI build(String word) {
+    public FuzzRequest build(String word) {
+        String kw = FuzzConfig.KEYWORD;
+        List<Header> headers = options.headers().stream().map(h -> h.replace(kw, word)).toList();
+        String body = options.body() == null ? null : options.body().replace(kw, word);
+        return new FuzzRequest(buildUri(word), options.method(), headers, body);
+    }
+
+    public URI buildUri(String word) {
         return URI.create(template.replace(FuzzConfig.KEYWORD, encode(word)));
     }
 
