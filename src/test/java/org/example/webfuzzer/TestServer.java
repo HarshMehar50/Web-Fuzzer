@@ -8,24 +8,33 @@ import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * A tiny local HTTP server for tests, on a random free port.
+ * A tiny local HTTP server for tests, on a random free port. Handles requests in parallel.
  * <ul>
  *   <li>/admin  -> 200 "hello world\nsecond line\n"</li>
  *   <li>/login  -> 302 redirect to /admin</li>
+ *   <li>/slow   -> 200 after {@link #SLOW_DELAY_MS} ms (used to measure concurrency)</li>
  *   <li>anything else -> 404 "not found"</li>
  * </ul>
  */
 public final class TestServer implements AutoCloseable {
 
     public static final String ADMIN_BODY = "hello world\nsecond line\n";
+    public static final long SLOW_DELAY_MS = 200;
 
     private final HttpServer server;
+    private final ExecutorService executor = Executors.newCachedThreadPool();
+    private final AtomicInteger inFlight = new AtomicInteger();
+    private final AtomicInteger maxInFlight = new AtomicInteger();
 
     public TestServer() throws IOException {
-        server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 100);
         server.createContext("/", this::handle);
+        server.setExecutor(executor);
         server.start();
     }
 
@@ -34,15 +43,38 @@ public final class TestServer implements AutoCloseable {
         return "http://127.0.0.1:" + server.getAddress().getPort();
     }
 
+    /** Highest number of requests that were being handled at the same moment. */
+    public int maxInFlight() {
+        return maxInFlight.get();
+    }
+
     private void handle(HttpExchange ex) throws IOException {
-        String path = ex.getRequestURI().getPath();
-        switch (path) {
-            case "/admin" -> respond(ex, 200, ADMIN_BODY);
-            case "/login" -> {
-                ex.getResponseHeaders().add("Location", "/admin");
-                respond(ex, 302, "");
+        int now = inFlight.incrementAndGet();
+        maxInFlight.accumulateAndGet(now, Math::max);
+        try {
+            String path = ex.getRequestURI().getPath();
+            switch (path) {
+                case "/admin" -> respond(ex, 200, ADMIN_BODY);
+                case "/login" -> {
+                    ex.getResponseHeaders().add("Location", "/admin");
+                    respond(ex, 302, "");
+                }
+                case "/slow" -> {
+                    sleep(SLOW_DELAY_MS);
+                    respond(ex, 200, "slow");
+                }
+                default -> respond(ex, 404, "not found");
             }
-            default -> respond(ex, 404, "not found");
+        } finally {
+            inFlight.decrementAndGet();
+        }
+    }
+
+    private static void sleep(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 
@@ -57,5 +89,6 @@ public final class TestServer implements AutoCloseable {
     @Override
     public void close() {
         server.stop(0);
+        executor.shutdownNow();
     }
 }

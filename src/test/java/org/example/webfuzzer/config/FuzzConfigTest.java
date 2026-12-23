@@ -43,6 +43,17 @@ class FuzzConfigTest {
     }
 
     @Test
+    void threadCountMustBeInRange() throws IOException {
+        Path w = wordlist();
+        String url = "http://localhost/FUZZ";
+        assertThrows(IllegalArgumentException.class,
+                () -> new FuzzConfig(url, w, FuzzConfig.DEFAULT_TIMEOUT, 0).validate());
+        assertThrows(IllegalArgumentException.class,
+                () -> new FuzzConfig(url, w, FuzzConfig.DEFAULT_TIMEOUT, FuzzConfig.MAX_THREADS + 1).validate());
+        assertDoesNotThrow(() -> new FuzzConfig(url, w, FuzzConfig.DEFAULT_TIMEOUT, 1).validate());
+    }
+
+    @Test
     void missingWordlistFails() {
         var e = assertThrows(IllegalArgumentException.class,
                 () -> new FuzzConfig("http://localhost/FUZZ", tmp.resolve("nope.txt")).validate());

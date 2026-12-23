@@ -40,6 +40,12 @@ class WordlistReaderTest {
     }
 
     @Test
+    void countUsesSameRulesAsWords() throws Exception {
+        Path f = Files.writeString(tmp.resolve("w.txt"), "# c\na\n\nb\n  \nc\n");
+        assertEquals(3, WordlistReader.count(f));
+    }
+
+    @Test
     void invalidUtf8DoesNotCrash() throws Exception {
         Path f = tmp.resolve("w.txt");
         Files.write(f, new byte[]{'a', 'b', (byte) 0xFF, '\n', 'o', 'k', '\n'});

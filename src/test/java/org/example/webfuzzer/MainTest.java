@@ -55,6 +55,24 @@ class MainTest {
     }
 
     @Test
+    void threadsOptionIsAccepted() throws Exception {
+        Path words = Files.writeString(tmp.resolve("words.txt"), "admin\n");
+        try (TestServer server = new TestServer()) {
+            int code = run("-u", server.baseUrl() + "/FUZZ", "-w", words.toString(), "-t", "5");
+            assertEquals(0, code);
+            assertTrue(out.toString().contains("Threads  : 5"), out.toString());
+        }
+    }
+
+    @Test
+    void invalidThreadCountIsRejected() throws Exception {
+        Path words = Files.writeString(tmp.resolve("words.txt"), "admin\n");
+        int code = run("-u", "http://localhost/FUZZ", "-w", words.toString(), "-t", "0");
+        assertEquals(2, code);
+        assertTrue(err.toString().contains("Threads must be between"), err.toString());
+    }
+
+    @Test
     void missingRequiredOptionsFail() {
         int code = run();
         assertEquals(2, code);
