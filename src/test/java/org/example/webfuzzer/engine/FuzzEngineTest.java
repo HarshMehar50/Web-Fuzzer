@@ -2,6 +2,8 @@ package org.example.webfuzzer.engine;
 
 import org.example.webfuzzer.TestServer;
 import org.example.webfuzzer.config.FuzzConfig;
+import org.example.webfuzzer.filter.NumberSet;
+import org.example.webfuzzer.filter.ResultFilter;
 import org.example.webfuzzer.http.HttpExecutor;
 import org.example.webfuzzer.model.FuzzResult;
 import org.example.webfuzzer.output.ResultListener;
@@ -32,6 +34,7 @@ class FuzzEngineTest {
     private TestServer server;
     // Thread-safe lists: the engine calls the listener from many threads.
     private final List<FuzzResult> results = new CopyOnWriteArrayList<>();
+    private final List<FuzzResult> filtered = new CopyOnWriteArrayList<>();
     private final List<String> errors = new CopyOnWriteArrayList<>();
     private final AtomicLong startTotal = new AtomicLong(-1);
     private final List<FuzzSummary> finished = new CopyOnWriteArrayList<>();
@@ -45,6 +48,11 @@ class FuzzEngineTest {
         @Override
         public void onResult(FuzzResult r) {
             results.add(r);
+        }
+
+        @Override
+        public void onFiltered(FuzzResult r) {
+            filtered.add(r);
         }
 
         @Override
@@ -68,10 +76,48 @@ class FuzzEngineTest {
         server.close();
     }
 
+    // Shows every result, so tests can inspect 404s too.
     private FuzzSummary run(String url, String wordlist, int threads) throws Exception {
+        return run(url, wordlist, threads, ResultFilter.showAll());
+    }
+
+    private FuzzSummary run(String url, String wordlist, int threads, ResultFilter filter) throws Exception {
         Path words = Files.writeString(tmp.resolve("words.txt"), wordlist);
-        FuzzConfig config = new FuzzConfig(url, words, Duration.ofSeconds(5), threads);
+        FuzzConfig config = new FuzzConfig(url, words, Duration.ofSeconds(5), threads, filter);
         return new FuzzEngine(config, new HttpExecutor(config.timeout()), collector).run();
+    }
+
+    private List<String> shownWords() {
+        return results.stream().map(FuzzResult::word).sorted().toList();
+    }
+
+    @Test
+    void defaultFilterHidesNotFound() throws Exception {
+        FuzzSummary summary = run(server.baseUrl() + "/FUZZ", "admin\nlogin\nnothing-here\n", 4,
+                ResultFilter.defaults());
+
+        assertEquals(List.of("admin", "login"), shownWords());
+        assertEquals(List.of("nothing-here"), filtered.stream().map(FuzzResult::word).toList());
+        assertEquals(3, summary.requests());
+        assertEquals(2, summary.matched());
+    }
+
+    @Test
+    void filterBySizeHidesMatchingResponses() throws Exception {
+        ResultFilter hideAdminSize = new ResultFilter(NumberSet.ALL, NumberSet.NONE,
+                NumberSet.parse(String.valueOf(TestServer.ADMIN_BODY.length())), NumberSet.NONE, NumberSet.NONE);
+        run(server.baseUrl() + "/FUZZ", "admin\nlogin\n", 2, hideAdminSize);
+
+        assertEquals(List.of("login"), shownWords());
+    }
+
+    @Test
+    void filterByStatusOverridesMatcher() throws Exception {
+        ResultFilter hide302 = new ResultFilter(NumberSet.ALL, NumberSet.parse("302"),
+                NumberSet.NONE, NumberSet.NONE, NumberSet.NONE);
+        run(server.baseUrl() + "/FUZZ", "admin\nlogin\nnothing-here\n", 2, hide302);
+
+        assertEquals(List.of("admin", "nothing-here"), shownWords());
     }
 
     /** n words that all hit /slow, made unique with a query string: slow?n=0, slow?n=1, ... */

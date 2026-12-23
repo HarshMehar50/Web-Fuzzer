@@ -26,11 +26,11 @@ class ConsoleReporterTest {
         r.onStart(2);
         r.onResult(result("admin", 200));
         r.onError("x", "http://h/x", new java.io.IOException("refused"));
-        r.onFinish(new FuzzSummary(2, 1, Duration.ofSeconds(1)));
+        r.onFinish(new FuzzSummary(2, 1, 1, Duration.ofSeconds(1)));
 
         String o = out.toString();
         assertTrue(o.contains("admin"), o);
-        assertTrue(o.contains("Done: 2 requests, 1 errors"), o);
+        assertTrue(o.contains("Done: 2 requests, 1 matched, 1 errors"), o);
         assertTrue(o.contains("(2 req/s)"), o);
         assertTrue(err.toString().contains("[error] http://h/x -> refused"));
     }
@@ -55,7 +55,7 @@ class ConsoleReporterTest {
         assertTrue(e.contains("[2/2]"), e);
         assertTrue(e.contains("errors: 1"), e);
 
-        r.onFinish(new FuzzSummary(2, 1, Duration.ofSeconds(1)));
+        r.onFinish(new FuzzSummary(2, 1, 1, Duration.ofSeconds(1)));
         // After finishing, the last thing written to stderr is the clearing sequence ending in '\r'.
         assertTrue(err.toString().endsWith("\r"));
     }

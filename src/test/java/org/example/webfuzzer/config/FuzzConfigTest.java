@@ -1,5 +1,7 @@
 package org.example.webfuzzer.config;
 
+import org.example.webfuzzer.filter.NumberSet;
+import org.example.webfuzzer.filter.ResultFilter;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -51,6 +53,16 @@ class FuzzConfigTest {
         assertThrows(IllegalArgumentException.class,
                 () -> new FuzzConfig(url, w, FuzzConfig.DEFAULT_TIMEOUT, FuzzConfig.MAX_THREADS + 1).validate());
         assertDoesNotThrow(() -> new FuzzConfig(url, w, FuzzConfig.DEFAULT_TIMEOUT, 1).validate());
+    }
+
+    @Test
+    void emptyMatchCodesFail() throws IOException {
+        Path w = wordlist();
+        ResultFilter noMatch = new ResultFilter(NumberSet.NONE, NumberSet.NONE, NumberSet.NONE,
+                NumberSet.NONE, NumberSet.NONE);
+        var e = assertThrows(IllegalArgumentException.class,
+                () -> new FuzzConfig("http://localhost/FUZZ", w, FuzzConfig.DEFAULT_TIMEOUT, 1, noMatch).validate());
+        assertTrue(e.getMessage().contains("all"));
     }
 
     @Test

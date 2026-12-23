@@ -63,6 +63,12 @@ public class ConsoleReporter implements ResultListener {
     }
 
     @Override
+    public synchronized void onFiltered(FuzzResult r) {
+        done++;
+        drawProgress(false); // nothing else printed, so throttle redraws
+    }
+
+    @Override
     public synchronized void onError(String word, String target, Exception error) {
         clearProgress();
         String reason = error.getMessage() != null ? error.getMessage() : error.getClass().getSimpleName();
@@ -77,14 +83,14 @@ public class ConsoleReporter implements ResultListener {
     public synchronized void onFinish(FuzzSummary s) {
         clearProgress();
         out.println("-".repeat(60));
-        out.printf("Done: %d requests, %d errors in %.2f s (%d req/s)%n",
-                s.requests(), s.errors(), s.elapsed().toMillis() / 1000.0, s.requestsPerSecond());
+        out.printf("Done: %d requests, %d matched, %d errors in %.2f s (%d req/s)%n",
+                s.requests(), s.matched(), s.errors(), s.elapsed().toMillis() / 1000.0, s.requestsPerSecond());
         out.flush();
     }
 
     /*
       Redraws the progress line. With force=false it is throttled to once per REDRAW_INTERVAL_NANOS,
-      for events that print nothing else (used once filtering hides results in Stage 4).
+      for events that print nothing else (hidden results).
      */
     private void drawProgress(boolean force) {
         if (!showProgress) {
