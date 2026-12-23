@@ -1,5 +1,7 @@
 package org.example.webfuzzer.config;
 
+import org.example.webfuzzer.filter.ResultFilter;
+
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
@@ -8,9 +10,9 @@ import java.time.Duration;
 import java.util.Objects;
 
 /*
-  All settings for one fuzzing run. Later stages add filters, headers and so on.
+  All settings for one fuzzing run. Later stages add headers, method and so on.
  */
-public record FuzzConfig(String url, Path wordlist, Duration timeout, int threads) {
+public record FuzzConfig(String url, Path wordlist, Duration timeout, int threads, ResultFilter filter) {
 
     // The placeholder that gets replaced by each word from the wordlist.
     public static final String KEYWORD = "FUZZ";
@@ -23,6 +25,11 @@ public record FuzzConfig(String url, Path wordlist, Duration timeout, int thread
         Objects.requireNonNull(url, "url");
         Objects.requireNonNull(wordlist, "wordlist");
         Objects.requireNonNull(timeout, "timeout");
+        Objects.requireNonNull(filter, "filter");
+    }
+
+    public FuzzConfig(String url, Path wordlist, Duration timeout, int threads) {
+        this(url, wordlist, timeout, threads, ResultFilter.defaults());
     }
 
     public FuzzConfig(String url, Path wordlist) {
@@ -62,6 +69,10 @@ public record FuzzConfig(String url, Path wordlist, Duration timeout, int thread
 
         if (threads < 1 || threads > MAX_THREADS) {
             throw new IllegalArgumentException("Threads must be between 1 and " + MAX_THREADS + ", got " + threads);
+        }
+
+        if (filter.matchCodes().isEmpty()) {
+            throw new IllegalArgumentException("Match codes (-mc) cannot be empty; use 'all' to show everything");
         }
     }
 }

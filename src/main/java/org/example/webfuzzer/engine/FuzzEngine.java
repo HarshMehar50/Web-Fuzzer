@@ -2,6 +2,7 @@ package org.example.webfuzzer.engine;
 
 import org.example.webfuzzer.config.FuzzConfig;
 import org.example.webfuzzer.http.HttpExecutor;
+import org.example.webfuzzer.model.FuzzResult;
 import org.example.webfuzzer.output.ResultListener;
 import org.example.webfuzzer.request.RequestBuilder;
 import org.example.webfuzzer.wordlist.WordlistReader;
@@ -38,6 +39,7 @@ public class FuzzEngine {
     public FuzzSummary run() {
         RequestBuilder builder = new RequestBuilder(config.url());
         AtomicInteger requests = new AtomicInteger();
+        AtomicInteger matched = new AtomicInteger();
         AtomicInteger errors = new AtomicInteger();
         Semaphore slots = new Semaphore(config.threads());
 
@@ -54,7 +56,7 @@ public class FuzzEngine {
                 requests.incrementAndGet();
                 pool.execute(() -> {
                     try {
-                        fuzzOne(builder, word, errors);
+                        fuzzOne(builder, word, matched, errors);
                     } finally {
                         slots.release();
                     }
@@ -64,17 +66,23 @@ public class FuzzEngine {
             Thread.currentThread().interrupt();
         }
 
-        FuzzSummary summary = new FuzzSummary(requests.get(), errors.get(),
+        FuzzSummary summary = new FuzzSummary(requests.get(), matched.get(), errors.get(),
                 Duration.ofNanos(System.nanoTime() - start));
         listener.onFinish(summary);
         return summary;
     }
 
-    private void fuzzOne(RequestBuilder builder, String word, AtomicInteger errors) {
+    private void fuzzOne(RequestBuilder builder, String word, AtomicInteger matched, AtomicInteger errors) {
         URI uri = null;
         try {
             uri = builder.build(word);
-            listener.onResult(http.send(word, uri));
+            FuzzResult result = http.send(word, uri);
+            if (config.filter().matches(result)) {
+                matched.incrementAndGet();
+                listener.onResult(result);
+            } else {
+                listener.onFiltered(result);
+            }
         } catch (IOException | RuntimeException e) {
             errors.incrementAndGet();
             listener.onError(word, uri != null ? uri.toString() : word, e);
