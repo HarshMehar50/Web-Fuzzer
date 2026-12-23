@@ -2,12 +2,15 @@ package org.example.webfuzzer.config;
 
 import org.example.webfuzzer.filter.NumberSet;
 import org.example.webfuzzer.filter.ResultFilter;
+import org.example.webfuzzer.request.RequestOptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -35,6 +38,32 @@ class FuzzConfigTest {
         var e = assertThrows(IllegalArgumentException.class,
                 () -> new FuzzConfig("http://localhost:8080/admin", wordlist()).validate());
         assertTrue(e.getMessage().contains("FUZZ"));
+    }
+
+    @Test
+    void keywordInHeaderOrBodyIsEnough() throws IOException {
+        Path w = wordlist();
+        RequestOptions inHeader = RequestOptions.create(null, List.of("Host: FUZZ.site.test"), null, null, false);
+        RequestOptions inBody = RequestOptions.create(null, null, null, "pass=FUZZ", false);
+        assertDoesNotThrow(() -> new FuzzConfig("http://site.test/", w, FuzzConfig.DEFAULT_TIMEOUT, 1,
+                ResultFilter.defaults(), inHeader).validate());
+        assertDoesNotThrow(() -> new FuzzConfig("http://site.test/login", w, FuzzConfig.DEFAULT_TIMEOUT, 1,
+                ResultFilter.defaults(), inBody).validate());
+    }
+
+    @Test
+    void timeoutMustBePositive() throws IOException {
+        Path w = wordlist();
+        assertThrows(IllegalArgumentException.class,
+                () -> new FuzzConfig("http://h/FUZZ", w, Duration.ZERO, 1).validate());
+    }
+
+    @Test
+    void invalidRequestOptionsFail() throws IOException {
+        Path w = wordlist();
+        RequestOptions bad = RequestOptions.create(null, List.of("Connection: close"), null, null, false);
+        assertThrows(IllegalArgumentException.class, () -> new FuzzConfig("http://h/FUZZ", w,
+                FuzzConfig.DEFAULT_TIMEOUT, 1, ResultFilter.defaults(), bad).validate());
     }
 
     @Test

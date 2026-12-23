@@ -20,9 +20,17 @@ public class ConsoleReporter implements ResultListener {
 
     private static final long REDRAW_INTERVAL_NANOS = 100_000_000L; // 100 ms
 
+    // ANSI colour codes
+    static final String RESET = "\u001B[0m";
+    static final String RED = "\u001B[31m";
+    static final String GREEN = "\u001B[32m";
+    static final String YELLOW = "\u001B[33m";
+    static final String CYAN = "\u001B[36m";
+
     private final PrintWriter out;
     private final PrintWriter err;
     private final boolean showProgress;
+    private final boolean color;
 
     private long total;
     private long done;
@@ -37,9 +45,15 @@ public class ConsoleReporter implements ResultListener {
 
     // showProgress should only be true when writing to a real terminal; '\r' redraws look messy in files.
     public ConsoleReporter(PrintWriter out, PrintWriter err, boolean showProgress) {
+        this(out, err, showProgress, false);
+    }
+
+    // color: colour status codes and errors with ANSI codes (only sensible in a real terminal).
+    public ConsoleReporter(PrintWriter out, PrintWriter err, boolean showProgress, boolean color) {
         this.out = out;
         this.err = err;
         this.showProgress = showProgress;
+        this.color = color;
     }
 
     @Override
@@ -55,8 +69,10 @@ public class ConsoleReporter implements ResultListener {
     @Override
     public synchronized void onResult(FuzzResult r) {
         clearProgress();
-        out.printf("%-6d %8d B %7d W %7d L %6d ms  %s%n",
-                r.status(), r.size(), r.words(), r.lines(), r.time().toMillis(), r.word());
+        // Pad first, then colour, so the escape codes don't break column alignment.
+        String status = paint(String.format("%-6d", r.status()), statusColor(r.status()));
+        out.printf("%s %8d B %7d W %7d L %6d ms  %s%n",
+                status, r.size(), r.words(), r.lines(), r.time().toMillis(), r.word());
         out.flush();
         done++;
         drawProgress(true);
@@ -72,7 +88,7 @@ public class ConsoleReporter implements ResultListener {
     public synchronized void onError(String word, String target, Exception error) {
         clearProgress();
         String reason = error.getMessage() != null ? error.getMessage() : error.getClass().getSimpleName();
-        err.printf("[error] %s -> %s%n", target, reason);
+        err.printf("%s %s -> %s%n", paint("[error]", RED), target, reason);
         err.flush();
         done++;
         errors++;
@@ -111,6 +127,18 @@ public class ConsoleReporter implements ResultListener {
         err.print("\r" + line + " ".repeat(Math.max(0, progressWidth - line.length())));
         err.flush();
         progressWidth = line.length();
+    }
+
+    static String statusColor(int status) {
+        if (status >= 500) return RED;
+        if (status >= 400) return YELLOW;
+        if (status >= 300) return CYAN;
+        if (status >= 200) return GREEN;
+        return null;
+    }
+
+    private String paint(String text, String ansi) {
+        return color && ansi != null ? ansi + text + RESET : text;
     }
 
     private void clearProgress() {

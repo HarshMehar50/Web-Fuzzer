@@ -36,6 +36,30 @@ class ConsoleReporterTest {
     }
 
     @Test
+    void coloursStatusCodesWhenEnabled() {
+        ConsoleReporter r = new ConsoleReporter(new PrintWriter(out), new PrintWriter(err), false, true);
+        r.onResult(result("ok", 200));
+        r.onResult(result("moved", 301));
+        r.onResult(result("denied", 403));
+        r.onResult(result("boom", 500));
+        r.onError("x", "http://h/x", new java.io.IOException("refused"));
+
+        String o = out.toString();
+        assertTrue(o.contains(ConsoleReporter.GREEN + "200   " + ConsoleReporter.RESET), o);
+        assertTrue(o.contains(ConsoleReporter.CYAN + "301"), o);
+        assertTrue(o.contains(ConsoleReporter.YELLOW + "403"), o);
+        assertTrue(o.contains(ConsoleReporter.RED + "500"), o);
+        assertTrue(err.toString().contains(ConsoleReporter.RED + "[error]"), err.toString());
+    }
+
+    @Test
+    void noColoursByDefault() {
+        ConsoleReporter r = new ConsoleReporter(new PrintWriter(out), new PrintWriter(err), false);
+        r.onResult(result("ok", 200));
+        assertFalse(out.toString().contains("\u001B["));
+    }
+
+    @Test
     void noProgressLineWhenDisabled() {
         ConsoleReporter r = new ConsoleReporter(new PrintWriter(out), new PrintWriter(err), false);
         r.onStart(1);

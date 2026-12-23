@@ -1,6 +1,7 @@
 package org.example.webfuzzer.config;
 
 import org.example.webfuzzer.filter.ResultFilter;
+import org.example.webfuzzer.request.RequestOptions;
 
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -10,14 +11,16 @@ import java.time.Duration;
 import java.util.Objects;
 
 /*
-  All settings for one fuzzing run. Later stages add headers, method and so on.
+  All settings for one fuzzing run.
  */
-public record FuzzConfig(String url, Path wordlist, Duration timeout, int threads, ResultFilter filter) {
+public record FuzzConfig(String url, Path wordlist, Duration timeout, int threads, ResultFilter filter,
+                         RequestOptions request) {
 
     // The placeholder that gets replaced by each word from the wordlist.
     public static final String KEYWORD = "FUZZ";
 
-    public static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(10);
+    public static final int DEFAULT_TIMEOUT_SECONDS = 10;
+    public static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(DEFAULT_TIMEOUT_SECONDS);
     public static final int DEFAULT_THREADS = 40;
     public static final int MAX_THREADS = 1000;
 
@@ -26,6 +29,11 @@ public record FuzzConfig(String url, Path wordlist, Duration timeout, int thread
         Objects.requireNonNull(wordlist, "wordlist");
         Objects.requireNonNull(timeout, "timeout");
         Objects.requireNonNull(filter, "filter");
+        Objects.requireNonNull(request, "request");
+    }
+
+    public FuzzConfig(String url, Path wordlist, Duration timeout, int threads, ResultFilter filter) {
+        this(url, wordlist, timeout, threads, filter, RequestOptions.defaults());
     }
 
     public FuzzConfig(String url, Path wordlist, Duration timeout, int threads) {
@@ -40,9 +48,9 @@ public record FuzzConfig(String url, Path wordlist, Duration timeout, int thread
       Checks the settings and throws {@link IllegalArgumentException} with a readable message if something is wrong.
      */
     public void validate() {
-        if (!url.contains(KEYWORD)) {
-            throw new IllegalArgumentException(
-                    "URL must contain the " + KEYWORD + " keyword, e.g. http://localhost:8080/" + KEYWORD);
+        if (!url.contains(KEYWORD) && !request.containsKeyword(KEYWORD)) {
+            throw new IllegalArgumentException("The " + KEYWORD + " keyword must appear in the URL, a header (-H), "
+                    + "the cookie (-b) or the body (-d), e.g. http://localhost:8080/" + KEYWORD);
         }
 
         // Swap in a harmless value so the URL can be parsed even with FUZZ in it.
@@ -71,8 +79,14 @@ public record FuzzConfig(String url, Path wordlist, Duration timeout, int thread
             throw new IllegalArgumentException("Threads must be between 1 and " + MAX_THREADS + ", got " + threads);
         }
 
+        if (timeout.isZero() || timeout.isNegative()) {
+            throw new IllegalArgumentException("Timeout must be greater than zero");
+        }
+
         if (filter.matchCodes().isEmpty()) {
             throw new IllegalArgumentException("Match codes (-mc) cannot be empty; use 'all' to show everything");
         }
+
+        request.validate();
     }
 }
