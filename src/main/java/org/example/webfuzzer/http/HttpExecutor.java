@@ -24,6 +24,8 @@ public class HttpExecutor {
         this.timeout = timeout;
         this.client = HttpClient.newBuilder()
                 .connectTimeout(timeout)
+                // Plain HTTP/1.1: no h2c upgrade attempt, which some servers handle badly.
+                .version(HttpClient.Version.HTTP_1_1)
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .build();
     }

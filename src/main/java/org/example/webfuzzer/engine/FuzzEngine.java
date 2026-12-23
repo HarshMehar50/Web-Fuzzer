@@ -10,11 +10,18 @@ import java.io.IOException;
 import java.net.URI;
 import java.time.Duration;
 import java.util.Iterator;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
 /*
   Runs the fuzzing loop: for every word, build the URL, send the request, report the result.
-  Stage 2 sends requests one at a time; Stage 3 adds a thread pool.
+
+  Each request runs on its own virtual thread. A semaphore with config.threads() permits caps how many
+  are in flight at once. The main thread waits for a free permit before reading the next word, so even a
+  huge wordlist is streamed instead of being queued in memory.
  */
 public class FuzzEngine {
 
@@ -30,29 +37,49 @@ public class FuzzEngine {
 
     public FuzzSummary run() {
         RequestBuilder builder = new RequestBuilder(config.url());
-        int requests = 0;
-        int errors = 0;
+        AtomicInteger requests = new AtomicInteger();
+        AtomicInteger errors = new AtomicInteger();
+        Semaphore slots = new Semaphore(config.threads());
+
+        listener.onStart(WordlistReader.count(config.wordlist()));
         long start = System.nanoTime();
 
-        try (Stream<String> words = WordlistReader.words(config.wordlist())) {
+        // Resources close in reverse order: the pool first (waits for running requests), then the file.
+        try (Stream<String> words = WordlistReader.words(config.wordlist());
+             ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
             Iterator<String> it = words.iterator();
             while (it.hasNext()) {
                 String word = it.next();
-                requests++;
-                URI uri = null;
-                try {
-                    uri = builder.build(word);
-                    listener.onResult(http.send(word, uri));
-                } catch (IllegalArgumentException | IOException e) {
-                    errors++;
-                    listener.onError(word, uri != null ? uri.toString() : word, e);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    break;
-                }
+                slots.acquire();
+                requests.incrementAndGet();
+                pool.execute(() -> {
+                    try {
+                        fuzzOne(builder, word, errors);
+                    } finally {
+                        slots.release();
+                    }
+                });
             }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
 
-        return new FuzzSummary(requests, errors, Duration.ofNanos(System.nanoTime() - start));
+        FuzzSummary summary = new FuzzSummary(requests.get(), errors.get(),
+                Duration.ofNanos(System.nanoTime() - start));
+        listener.onFinish(summary);
+        return summary;
+    }
+
+    private void fuzzOne(RequestBuilder builder, String word, AtomicInteger errors) {
+        URI uri = null;
+        try {
+            uri = builder.build(word);
+            listener.onResult(http.send(word, uri));
+        } catch (IOException | RuntimeException e) {
+            errors.incrementAndGet();
+            listener.onError(word, uri != null ? uri.toString() : word, e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 }

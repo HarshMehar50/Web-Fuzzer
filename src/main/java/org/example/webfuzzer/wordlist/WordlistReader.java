@@ -40,6 +40,13 @@ public final class WordlistReader {
                 });
     }
 
+    // Number of words the run will try (same rules as words()). Reads the file once.
+    public static long count(Path file) {
+        try (Stream<String> s = words(file)) {
+            return s.count();
+        }
+    }
+
     static String clean(String line) {
         if (!line.isEmpty() && line.charAt(0) == '﻿') { // UTF-8 byte order mark
             line = line.substring(1);

@@ -10,41 +10,109 @@ import java.io.PrintWriter;
   <pre>
   200      1234 B      87 W      20 L      15 ms  admin
   </pre>
+  plus, when enabled, a progress line on stderr that is redrawn in place:
+  <pre>
+  [  120/4600]  35 req/s  errors: 0
+  </pre>
+  All methods are synchronized because the engine calls them from many threads.
  */
 public class ConsoleReporter implements ResultListener {
 
+    private static final long REDRAW_INTERVAL_NANOS = 100_000_000L; // 100 ms
+
     private final PrintWriter out;
     private final PrintWriter err;
+    private final boolean showProgress;
+
+    private long total;
+    private long done;
+    private long errors;
+    private long startNanos;
+    private long lastDrawNanos;
+    private int progressWidth; // length of the progress line currently on screen, 0 if none
 
     public ConsoleReporter(PrintWriter out, PrintWriter err) {
-        this.out = out;
-        this.err = err;
+        this(out, err, false);
     }
 
-    public void printHeader() {
+    // showProgress should only be true when writing to a real terminal; '\r' redraws look messy in files.
+    public ConsoleReporter(PrintWriter out, PrintWriter err, boolean showProgress) {
+        this.out = out;
+        this.err = err;
+        this.showProgress = showProgress;
+    }
+
+    @Override
+    public synchronized void onStart(long totalWords) {
+        total = totalWords;
+        startNanos = System.nanoTime();
         out.printf("%-6s %10s %9s %9s %9s  %s%n", "Status", "Size", "Words", "Lines", "Time", "Word");
         out.println("-".repeat(60));
         out.flush();
+        drawProgress(true);
     }
 
     @Override
-    public void onResult(FuzzResult r) {
+    public synchronized void onResult(FuzzResult r) {
+        clearProgress();
         out.printf("%-6d %8d B %7d W %7d L %6d ms  %s%n",
                 r.status(), r.size(), r.words(), r.lines(), r.time().toMillis(), r.word());
         out.flush();
+        done++;
+        drawProgress(true);
     }
 
     @Override
-    public void onError(String word, String target, Exception error) {
+    public synchronized void onError(String word, String target, Exception error) {
+        clearProgress();
         String reason = error.getMessage() != null ? error.getMessage() : error.getClass().getSimpleName();
         err.printf("[error] %s -> %s%n", target, reason);
         err.flush();
+        done++;
+        errors++;
+        drawProgress(true);
     }
 
-    public void printSummary(FuzzSummary s) {
+    @Override
+    public synchronized void onFinish(FuzzSummary s) {
+        clearProgress();
         out.println("-".repeat(60));
-        out.printf("Done: %d requests, %d errors in %.2f s%n",
-                s.requests(), s.errors(), s.elapsed().toMillis() / 1000.0);
+        out.printf("Done: %d requests, %d errors in %.2f s (%d req/s)%n",
+                s.requests(), s.errors(), s.elapsed().toMillis() / 1000.0, s.requestsPerSecond());
         out.flush();
+    }
+
+    /*
+      Redraws the progress line. With force=false it is throttled to once per REDRAW_INTERVAL_NANOS,
+      for events that print nothing else (used once filtering hides results in Stage 4).
+     */
+    private void drawProgress(boolean force) {
+        if (!showProgress) {
+            return;
+        }
+        long now = System.nanoTime();
+        if (!force && now - lastDrawNanos < REDRAW_INTERVAL_NANOS) {
+            return;
+        }
+        lastDrawNanos = now;
+
+        double seconds = (now - startNanos) / 1e9;
+        long rate = seconds > 0 ? Math.round(done / seconds) : 0;
+        int digits = String.valueOf(total).length();
+        String line = String.format("[%" + digits + "d/%d]  %d req/s  errors: %d", done, total, rate, errors);
+
+        // Pad with spaces so a shorter line fully covers the previous one.
+        err.print("\r" + line + " ".repeat(Math.max(0, progressWidth - line.length())));
+        err.flush();
+        progressWidth = line.length();
+    }
+
+    private void clearProgress() {
+        if (!showProgress || progressWidth == 0) {
+            return;
+        }
+        err.print("\r" + " ".repeat(progressWidth) + "\r");
+        err.flush();
+        progressWidth = 0;
     }
 }

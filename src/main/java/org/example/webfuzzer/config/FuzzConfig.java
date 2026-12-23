@@ -8,14 +8,16 @@ import java.time.Duration;
 import java.util.Objects;
 
 /*
-  All settings for one fuzzing run. Later stages add threads, filters, headers and so on.
+  All settings for one fuzzing run. Later stages add filters, headers and so on.
  */
-public record FuzzConfig(String url, Path wordlist, Duration timeout) {
+public record FuzzConfig(String url, Path wordlist, Duration timeout, int threads) {
 
     // The placeholder that gets replaced by each word from the wordlist.
     public static final String KEYWORD = "FUZZ";
 
     public static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(10);
+    public static final int DEFAULT_THREADS = 40;
+    public static final int MAX_THREADS = 1000;
 
     public FuzzConfig {
         Objects.requireNonNull(url, "url");
@@ -24,7 +26,7 @@ public record FuzzConfig(String url, Path wordlist, Duration timeout) {
     }
 
     public FuzzConfig(String url, Path wordlist) {
-        this(url, wordlist, DEFAULT_TIMEOUT);
+        this(url, wordlist, DEFAULT_TIMEOUT, DEFAULT_THREADS);
     }
 
     /*
@@ -56,6 +58,10 @@ public record FuzzConfig(String url, Path wordlist, Duration timeout) {
         }
         if (!Files.isReadable(wordlist)) {
             throw new IllegalArgumentException("Wordlist is not readable: " + wordlist);
+        }
+
+        if (threads < 1 || threads > MAX_THREADS) {
+            throw new IllegalArgumentException("Threads must be between 1 and " + MAX_THREADS + ", got " + threads);
         }
     }
 }
